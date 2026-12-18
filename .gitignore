@@ -1,0 +1,22 @@
+# Binaries
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+/redirectX
+/redirectx
+/bin/
+
+# Env
+.env
+
+# Dependencies
+vendor/
+
+# IDEs
+.idea/
+.vscode/
+.vs/

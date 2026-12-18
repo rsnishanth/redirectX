@@ -1,0 +1,115 @@
+# RedirectX
+
+A scalable URL shortener with click analytics. Built in Go with Gin.
+
+## Goals
+
+- Create short links and redirect them with a 302 to the original URL.
+- Serve 1,000 redirects/sec at p99 latency under 100 ms.
+- Keep Redis cache hit rate at 90% or higher to reduce database reads.
+- Limit each client to 100 requests/min with a token-bucket rate limiter.
+- Record click analytics asynchronously, so redirects never wait on writes.
+
+These are targets. Report a number only after a benchmark measures it.
+
+## Stack
+
+| Layer          | Choice                         |
+|----------------|--------------------------------|
+| Language       | Go (1.22+)                     |
+| HTTP framework | Gin                            |
+| Database       | PostgreSQL                     |
+| Cache          | Redis                          |
+| Analytics      | Goroutines and channels        |
+| Deployment     | AWS (later)                    |
+| Benchmarking   | hey or k6                      |
+
+## Architecture
+
+```
+Client -> Rate limiter -> Redirect handler -> Redis cache
+                                |                |
+                                |          (miss) PostgreSQL
+                                v
+                        Click event channel -> Analytics worker -> PostgreSQL
+```
+
+The redirect path does reads only. Click events go into a buffered channel, and a background worker writes them to the database in batches.
+
+## Folder layout
+
+```
+redirectX/
+├── main.go            # wiring and server start
+├── handler/           # HTTP handlers (create link, redirect, health)
+├── store/             # LinkStore interface, in-memory store (PostgreSQL later)
+├── service/           # link business logic (create with retry, resolve)
+├── shortcode/         # random base62 code generation
+├── cache/             # Redis access
+├── ratelimit/         # token-bucket middleware
+├── analytics/         # click channel and batch worker
+├── config/            # env-based configuration
+├── PROJECT.md
+└── .gitignore
+```
+
+## API
+
+| Method | Path          | Description                              |
+|--------|---------------|------------------------------------------|
+| GET    | /health       | Liveness check, returns `{"status":"ok"}` |
+| POST   | /api/links    | Create a short link, body: `{"url": "..."}` |
+| GET    | /:code        | Redirect (302) to the original URL       |
+
+## Data model
+
+```sql
+CREATE TABLE links (
+    code       VARCHAR(16) PRIMARY KEY,
+    target_url TEXT        NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE clicks (
+    id         BIGSERIAL PRIMARY KEY,
+    code       VARCHAR(16) NOT NULL,
+    clicked_at TIMESTAMPTZ NOT NULL,
+    user_agent TEXT,
+    ip_hash    TEXT
+);
+```
+
+## Performance rules
+
+- The redirect handler does no JSON encoding, no `fmt` calls, and no synchronous database writes.
+- Cache lookups come before the database. On a miss, write the result back to the cache.
+- Analytics writes happen in the background and in batches.
+- Use `sync.Pool` only when a benchmark shows allocations are a bottleneck.
+
+## Coding rules
+
+- Keep code simple and idiomatic. Don't add abstractions before they're needed.
+- One feature per change. Keep files small and focused.
+- Write a test for each step and run `go test ./...` before moving on.
+- Run `gofmt` and `go vet` before finishing a step.
+- Report only failing tests and errors, not full logs.
+- Explain performance tradeoffs before choosing them.
+
+## Roadmap
+
+1. Health endpoint (done)
+2. Core domain: shortcode, in-memory store, link service (done)
+3. Create-link endpoint with code generation
+4. Redirect endpoint (302)
+5. Redis cache with read-through on miss
+6. Token-bucket rate limiter
+7. Async click analytics with batch writes
+8. Benchmark and tune
+9. Deploy to AWS
+
+## Decisions
+
+- **Gin** for routing and middleware, for its speed and simplicity.
+- **Channels for analytics** in place of an external queue, to keep the system simple. Revisit if volume exceeds one process.
+- **302 instead of 301**, so browsers keep requesting the server and clicks are counted.
+- **Hashed IPs** in analytics, for privacy.
