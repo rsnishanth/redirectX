@@ -110,7 +110,7 @@ CREATE TABLE clicks (
 1. Health endpoint (done)
 2. Core domain: shortcode, in-memory store, link service (done)
 3. Create-link endpoint with code generation and URL validation (done)
-4. Redirect endpoint (302)
+4. Redirect endpoint (302) (done)
 5. Redis cache with read-through on miss
 6. Token-bucket rate limiter
 7. Async click analytics with batch writes
@@ -122,4 +122,6 @@ CREATE TABLE clicks (
 - **Gin** for routing and middleware, for its speed and simplicity.
 - **Channels for analytics** in place of an external queue, to keep the system simple. Revisit if volume exceeds one process.
 - **302 instead of 301**, so browsers keep requesting the server and clicks are counted.
+- **`GET /:code` alongside static routes**: Gin's router prefers static paths (`/health`) over the `:code` wildcard, so no prefix is needed. Codes `health` and `api` can never be redirected, which is fine because generated codes are 7 characters.
+- **Redirect handler writes raw bytes** for its error bodies instead of `c.JSON`, keeping the hot path free of JSON encoding.
 - **Hashed IPs** in analytics, for privacy.

@@ -30,7 +30,7 @@ func main() {
 	router := gin.New()
 	router.Use(gin.Recovery())
 	linkSvc := service.NewLinkService(store.NewMemory())
-	handler.RegisterRoutes(router, handler.NewLinkHandler(linkSvc, cfg.BaseURL))
+	handler.RegisterRoutes(router, handler.NewLinkHandler(linkSvc, cfg.BaseURL), handler.NewRedirectHandler(linkSvc))
 
 	srv := &http.Server{
 		Addr:    ":" + cfg.Port,

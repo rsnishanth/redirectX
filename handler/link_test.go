@@ -19,7 +19,7 @@ func newTestRouter() *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	svc := service.NewLinkService(store.NewMemory())
-	RegisterRoutes(r, NewLinkHandler(svc, testBaseURL))
+	RegisterRoutes(r, NewLinkHandler(svc, testBaseURL), NewRedirectHandler(svc))
 	return r
 }
 
