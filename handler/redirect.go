@@ -4,16 +4,33 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
+	"redirectx/analytics"
 	"redirectx/service"
 	"redirectx/store"
 )
 
 // RedirectHandler serves short-link redirects.
 type RedirectHandler struct {
-	svc *service.LinkService
+	svc  *service.LinkService
+	rec  ClickRecorder
+	salt string
+}
+
+// ClickRecorder receives click events. Record must not block.
+type ClickRecorder interface {
+	Record(analytics.Click)
+}
+
+// WithAnalytics enables click recording, hashing client IPs with salt.
+// Call it before serving requests. A nil rec leaves analytics off.
+func (h *RedirectHandler) WithAnalytics(rec ClickRecorder, salt string) *RedirectHandler {
+	h.rec = rec
+	h.salt = salt
+	return h
 }
 
 // NewRedirectHandler returns a RedirectHandler backed by svc.
@@ -28,8 +45,12 @@ var (
 
 // Redirect handles GET /:code. It is the hot path: no JSON encoding or logging on success.
 func (h *RedirectHandler) Redirect(c *gin.Context) {
-	target, err := h.svc.Resolve(c.Request.Context(), c.Param("code"))
+	code := c.Param("code")
+	target, err := h.svc.Resolve(c.Request.Context(), code)
 	if err == nil {
+		if h.rec != nil {
+			h.rec.Record(analytics.NewClick(code, c.Request.UserAgent(), analytics.HashIP(c.ClientIP(), h.salt), time.Now()))
+		}
 		c.Redirect(http.StatusFound, target)
 		return
 	}

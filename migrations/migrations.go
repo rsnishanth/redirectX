@@ -7,3 +7,8 @@ import _ "embed"
 //
 //go:embed 001_create_links.sql
 var CreateLinks string
+
+// CreateClicks creates the clicks table and its index. It is safe to run repeatedly.
+//
+//go:embed 002_create_clicks.sql
+var CreateClicks string

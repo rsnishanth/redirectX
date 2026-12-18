@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5/pgxpool"
 
+	"redirectx/analytics"
 	"redirectx/cache"
 	"redirectx/config"
 	"redirectx/db"
@@ -37,10 +39,14 @@ func main() {
 
 	cfg := config.Load()
 
-	var linkStore store.LinkStore = store.NewMemory()
+	var (
+		linkStore store.LinkStore = store.NewMemory()
+		pool      *pgxpool.Pool
+	)
 	if cfg.DatabaseURL != "" {
 		initCtx, cancelInit := context.WithTimeout(context.Background(), 10*time.Second)
-		pool, err := db.NewPool(initCtx, cfg.DatabaseURL)
+		var err error
+		pool, err = db.NewPool(initCtx, cfg.DatabaseURL)
 		cancelInit()
 		if err != nil {
 			slog.Error("database setup failed", "error", err)
@@ -107,7 +113,29 @@ func main() {
 		limit(c)
 	})
 	linkSvc := service.NewLinkService(linkStore)
-	handler.RegisterRoutes(router, handler.NewLinkHandler(linkSvc, cfg.BaseURL), handler.NewRedirectHandler(linkSvc))
+	redirects := handler.NewRedirectHandler(linkSvc)
+
+	// Analytics gets its own context, cancelled only after HTTP has stopped,
+	// so clicks from in-flight requests are still queued before the final flush.
+	var analyticsDone chan struct{}
+	stopAnalytics := func() {}
+	if cfg.AnalyticsEnabled() {
+		rec := analytics.NewRecorder(store.NewPostgresClickWriter(pool), cfg.AnalyticsBuffer)
+		redirects.WithAnalytics(rec, cfg.IPHashSalt)
+		actx, cancelAnalytics := context.WithCancel(context.Background())
+		analyticsDone = make(chan struct{})
+		go func() {
+			defer close(analyticsDone)
+			rec.Run(actx)
+		}()
+		stopAnalytics = func() {
+			cancelAnalytics()
+			<-analyticsDone
+		}
+	} else if cfg.IPHashSalt != "" {
+		slog.Warn("IP_HASH_SALT is set but DATABASE_URL is empty; analytics is off")
+	}
+	handler.RegisterRoutes(router, handler.NewLinkHandler(linkSvc, cfg.BaseURL), redirects)
 
 	srv := &http.Server{
 		Addr:    ":" + cfg.Port,
@@ -132,7 +160,8 @@ func main() {
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
-	err := srv.Shutdown(shutdownCtx)
+	err := srv.Shutdown(shutdownCtx) // 1. stop HTTP
+	stopAnalytics()                  // 2. flush queued clicks (before the pool closes)
 	if metrics != nil {
 		<-statsDone // stats goroutine stops on ctx cancellation
 		logCacheStats(metrics)

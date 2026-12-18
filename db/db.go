@@ -21,9 +21,11 @@ func NewPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 		pool.Close()
 		return nil, fmt.Errorf("db: ping: %w", err)
 	}
-	if _, err := pool.Exec(ctx, migrations.CreateLinks); err != nil {
-		pool.Close()
-		return nil, fmt.Errorf("db: migrate: %w", err)
+	for _, m := range []string{migrations.CreateLinks, migrations.CreateClicks} {
+		if _, err := pool.Exec(ctx, m); err != nil {
+			pool.Close()
+			return nil, fmt.Errorf("db: migrate: %w", err)
+		}
 	}
 	return pool, nil
 }

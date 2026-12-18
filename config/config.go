@@ -11,6 +11,7 @@ const (
 	defaultPort         = "8080"
 	defaultBaseURL      = "http://localhost:8080"
 	defaultRateLimitMin = 100
+	defaultAnalyticsBuf = 10000
 )
 
 // Config holds runtime settings.
@@ -23,6 +24,9 @@ type Config struct {
 
 	RateLimitPerMin int      // requests per minute per client
 	TrustedProxies  []string // empty means client IP is the direct peer
+
+	IPHashSalt      string // salt for IP hashing; empty means analytics is off
+	AnalyticsBuffer int    // click channel capacity
 }
 
 // Load reads configuration from the environment, applying defaults.
@@ -45,6 +49,10 @@ func Load() Config {
 			proxies = append(proxies, p)
 		}
 	}
+	buf := defaultAnalyticsBuf
+	if n, err := strconv.Atoi(os.Getenv("ANALYTICS_BUFFER")); err == nil && n > 0 {
+		buf = n
+	}
 	return Config{
 		Port:            port,
 		BaseURL:         strings.TrimRight(baseURL, "/"),
@@ -52,5 +60,13 @@ func Load() Config {
 		RedisURL:        os.Getenv("REDIS_URL"),
 		RateLimitPerMin: rateLimit,
 		TrustedProxies:  proxies,
+		IPHashSalt:      os.Getenv("IP_HASH_SALT"),
+		AnalyticsBuffer: buf,
 	}
+}
+
+// AnalyticsEnabled reports whether click analytics is on. It requires IP_HASH_SALT
+// and a database, because clicks are stored in PostgreSQL.
+func (c Config) AnalyticsEnabled() bool {
+	return c.IPHashSalt != "" && c.DatabaseURL != ""
 }

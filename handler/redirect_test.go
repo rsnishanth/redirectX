@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 
 	"github.com/gin-gonic/gin"
 
+	"redirectx/analytics"
 	"redirectx/service"
 	"redirectx/store"
 )
@@ -82,5 +84,51 @@ func TestStaticRoutesNotShadowedByCode(t *testing.T) {
 	}
 	if w := postLink(r, `{"url":"https://example.com"}`); w.Code != http.StatusCreated {
 		t.Errorf("POST /api/links status = %d, want 201", w.Code)
+	}
+}
+
+type fakeRecorder struct {
+	mu     sync.Mutex
+	clicks []analytics.Click
+}
+
+func (f *fakeRecorder) Record(c analytics.Click) {
+	f.mu.Lock()
+	f.clicks = append(f.clicks, c)
+	f.mu.Unlock()
+}
+
+func TestRedirectRecordsClick(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	svc := service.NewLinkService(store.NewMemory())
+	rec := &fakeRecorder{}
+	r := gin.New()
+	RegisterRoutes(r, NewLinkHandler(svc, testBaseURL), NewRedirectHandler(svc).WithAnalytics(rec, "salt"))
+	code, err := svc.Create(ctx, "https://example.com/p")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/"+code, nil)
+	req.Header.Set("User-Agent", "test-agent")
+	req.RemoteAddr = "203.0.113.9:1234"
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusFound {
+		t.Fatalf("status = %d", w.Code)
+	}
+	if len(rec.clicks) != 1 {
+		t.Fatalf("clicks = %d, want 1", len(rec.clicks))
+	}
+	c := rec.clicks[0]
+	if c.Code != code || c.UserAgent != "test-agent" || c.IPHash != analytics.HashIP("203.0.113.9", "salt") {
+		t.Errorf("click = %+v", c)
+	}
+
+	if w := get(r, "/nope123"); w.Code != http.StatusNotFound {
+		t.Fatalf("status = %d", w.Code)
+	}
+	if len(rec.clicks) != 1 {
+		t.Errorf("clicks after 404 = %d, want 1", len(rec.clicks))
 	}
 }
