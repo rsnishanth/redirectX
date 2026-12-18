@@ -54,6 +54,39 @@ func TestLoadRedisURLFromEnv(t *testing.T) {
 	}
 }
 
+func TestLoadRateLimitDefault(t *testing.T) {
+	t.Setenv("RATE_LIMIT_PER_MIN", "")
+	if got := Load().RateLimitPerMin; got != 100 {
+		t.Errorf("RateLimitPerMin = %d, want 100", got)
+	}
+}
+
+func TestLoadRateLimitFromEnv(t *testing.T) {
+	t.Setenv("RATE_LIMIT_PER_MIN", "250")
+	if got := Load().RateLimitPerMin; got != 250 {
+		t.Errorf("RateLimitPerMin = %d, want 250", got)
+	}
+}
+
+func TestLoadRateLimitInvalidUsesDefault(t *testing.T) {
+	t.Setenv("RATE_LIMIT_PER_MIN", "-5")
+	if got := Load().RateLimitPerMin; got != 100 {
+		t.Errorf("RateLimitPerMin = %d, want 100", got)
+	}
+}
+
+func TestLoadTrustedProxies(t *testing.T) {
+	t.Setenv("TRUSTED_PROXIES", "")
+	if got := Load().TrustedProxies; len(got) != 0 {
+		t.Errorf("default TrustedProxies = %v, want empty", got)
+	}
+	t.Setenv("TRUSTED_PROXIES", "10.0.0.1, 10.0.0.0/8")
+	got := Load().TrustedProxies
+	if len(got) != 2 || got[0] != "10.0.0.1" || got[1] != "10.0.0.0/8" {
+		t.Errorf("TrustedProxies = %v", got)
+	}
+}
+
 func TestLoadBaseURLTrimsTrailingSlash(t *testing.T) {
 	t.Setenv("BASE_URL", "https://rx.example.com/")
 	if got := Load().BaseURL; got != "https://rx.example.com" {

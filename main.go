@@ -16,6 +16,7 @@ import (
 	"redirectx/config"
 	"redirectx/db"
 	"redirectx/handler"
+	"redirectx/ratelimit"
 	"redirectx/service"
 	"redirectx/store"
 )
@@ -84,7 +85,27 @@ func main() {
 
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
+	// With nil, ClientIP is the direct peer, so X-Forwarded-For can't spoof it.
+	var proxies []string
+	if len(cfg.TrustedProxies) > 0 {
+		proxies = cfg.TrustedProxies
+	}
+	if err := router.SetTrustedProxies(proxies); err != nil {
+		slog.Error("invalid TRUSTED_PROXIES", "error", err)
+		os.Exit(1)
+	}
 	router.Use(gin.Recovery())
+
+	limiter := ratelimit.NewPerMinute(cfg.RateLimitPerMin)
+	go ratelimit.RunCleanup(ctx, limiter)
+	limit := ratelimit.Middleware(limiter)
+	router.Use(func(c *gin.Context) {
+		if c.Request.Method == http.MethodGet && c.Request.URL.Path == "/health" {
+			c.Next()
+			return
+		}
+		limit(c)
+	})
 	linkSvc := service.NewLinkService(linkStore)
 	handler.RegisterRoutes(router, handler.NewLinkHandler(linkSvc, cfg.BaseURL), handler.NewRedirectHandler(linkSvc))
 

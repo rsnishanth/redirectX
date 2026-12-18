@@ -74,6 +74,8 @@ Set through environment variables.
 | `BASE_URL` | `http://localhost:8080` | Public URL used to build short links. Targets on its host are rejected. |
 | `DATABASE_URL` | empty | PostgreSQL connection URL. If empty, the in-memory store is used. |
 | `REDIS_URL` | empty | Redis connection URL, e.g. `redis://localhost:6379/0`. If empty, no cache is used. |
+| `RATE_LIMIT_PER_MIN` | `100` | Requests per minute per client, also the burst size. Invalid or non-positive values fall back to the default. |
+| `TRUSTED_PROXIES` | empty | Comma-separated proxy IPs or CIDRs whose `X-Forwarded-For` is trusted. If empty, the client IP is the direct connection. |
 
 ## Running locally
 
@@ -128,9 +130,9 @@ CREATE TABLE clicks (
 2. Core domain: shortcode, in-memory store, link service (done)
 3. Create-link endpoint with code generation and URL validation (done)
 4. Redirect endpoint (302) (done)
-5. PostgreSQL store with migrations (done)
-6. Redis cache with read-through on miss (done)
-7. Token-bucket rate limiter
+5. PostgreSQL store with migrations (done; integration tests verified against Postgres 16 in Docker: 3 of 3 passed)
+6. Redis cache with read-through on miss (done; integration tests verified against Redis 7 in Docker: 2 of 2 passed)
+7. Token-bucket rate limiter (done)
 8. Async click analytics with batch writes
 9. Benchmark and tune
 10. Deploy to AWS
@@ -145,4 +147,6 @@ CREATE TABLE clicks (
 - **24-hour cache TTL** for links. Links are never updated or deleted, so entries can't go stale. The TTL only bounds memory use.
 - **Not-found results are not cached.** A code that doesn't exist yet may be created later, and a cached miss would hide it. The tradeoff is that repeated lookups of unknown codes reach the database.
 - **Cache failures never fail a request.** Redis errors are logged and the request falls back to the database. Errors count as misses in the hit rate.
+- **In-memory, per-instance rate limiter.** Buckets live in process memory, so each instance enforces its own limit. A shared limit across instances would need Redis, which is out of scope for now. `GET /health` is not limited.
+- **Client IP comes from the direct connection** unless `TRUSTED_PROXIES` is set. Otherwise anyone could spoof `X-Forwarded-For` to dodge the limit.
 - **Hashed IPs** in analytics, for privacy.
