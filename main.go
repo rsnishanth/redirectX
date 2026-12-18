@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"redirectx/config"
+	"redirectx/db"
 	"redirectx/handler"
 	"redirectx/service"
 	"redirectx/store"
@@ -26,10 +27,23 @@ func main() {
 
 	cfg := config.Load()
 
+	var linkStore store.LinkStore = store.NewMemory()
+	if cfg.DatabaseURL != "" {
+		initCtx, cancelInit := context.WithTimeout(context.Background(), 10*time.Second)
+		pool, err := db.NewPool(initCtx, cfg.DatabaseURL)
+		cancelInit()
+		if err != nil {
+			slog.Error("database setup failed", "error", err)
+			os.Exit(1)
+		}
+		defer pool.Close()
+		linkStore = store.NewPostgres(pool)
+	}
+
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
 	router.Use(gin.Recovery())
-	linkSvc := service.NewLinkService(store.NewMemory())
+	linkSvc := service.NewLinkService(linkStore)
 	handler.RegisterRoutes(router, handler.NewLinkHandler(linkSvc, cfg.BaseURL), handler.NewRedirectHandler(linkSvc))
 
 	srv := &http.Server{

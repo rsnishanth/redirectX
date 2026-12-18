@@ -26,6 +26,20 @@ func TestLoadFromEnv(t *testing.T) {
 	}
 }
 
+func TestLoadDatabaseURLDefaultsEmpty(t *testing.T) {
+	t.Setenv("DATABASE_URL", "")
+	if got := Load().DatabaseURL; got != "" {
+		t.Errorf("DatabaseURL = %q, want empty", got)
+	}
+}
+
+func TestLoadDatabaseURLFromEnv(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://u:p@localhost:5432/d")
+	if got := Load().DatabaseURL; got != "postgres://u:p@localhost:5432/d" {
+		t.Errorf("DatabaseURL = %q", got)
+	}
+}
+
 func TestLoadBaseURLTrimsTrailingSlash(t *testing.T) {
 	t.Setenv("BASE_URL", "https://rx.example.com/")
 	if got := Load().BaseURL; got != "https://rx.example.com" {

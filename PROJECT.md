@@ -42,7 +42,9 @@ The redirect path does reads only. Click events go into a buffered channel, and 
 redirectX/
 ├── main.go            # wiring and server start
 ├── handler/           # HTTP handlers (create link, redirect, health)
-├── store/             # LinkStore interface, in-memory store (PostgreSQL later)
+├── store/             # LinkStore interface, in-memory and PostgreSQL stores
+├── db/                # pgx pool setup and migration run
+├── migrations/        # SQL migrations (embedded)
 ├── service/           # link business logic (create with retry, resolve)
 ├── shortcode/         # random base62 code generation
 ├── validation/        # input validation (URLs)
@@ -70,6 +72,17 @@ Set through environment variables.
 |------------|-------------------------|----------------------------------------------------|
 | `PORT`     | `8080`                  | HTTP listen port                                   |
 | `BASE_URL` | `http://localhost:8080` | Public URL used to build short links. Targets on its host are rejected. |
+| `DATABASE_URL` | empty | PostgreSQL connection URL. If empty, the in-memory store is used. |
+
+## Running locally
+
+```
+docker compose up -d
+$env:DATABASE_URL = "postgres://redirectx:redirectx@localhost:5432/redirectx"   # PowerShell
+go run .
+```
+
+The migration runs on startup. Integration tests run with `TEST_DATABASE_URL` set to the same URL.
 
 ## Data model
 
@@ -111,11 +124,12 @@ CREATE TABLE clicks (
 2. Core domain: shortcode, in-memory store, link service (done)
 3. Create-link endpoint with code generation and URL validation (done)
 4. Redirect endpoint (302) (done)
-5. Redis cache with read-through on miss
-6. Token-bucket rate limiter
-7. Async click analytics with batch writes
-8. Benchmark and tune
-9. Deploy to AWS
+5. PostgreSQL store with migrations (done)
+6. Redis cache with read-through on miss
+7. Token-bucket rate limiter
+8. Async click analytics with batch writes
+9. Benchmark and tune
+10. Deploy to AWS
 
 ## Decisions
 

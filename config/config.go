@@ -15,6 +15,8 @@ const (
 type Config struct {
 	Port    string
 	BaseURL string // public URL, no trailing slash
+
+	DatabaseURL string // optional; empty means in-memory store
 }
 
 // Load reads configuration from the environment, applying defaults.
@@ -27,5 +29,5 @@ func Load() Config {
 	if baseURL == "" {
 		baseURL = defaultBaseURL
 	}
-	return Config{Port: port, BaseURL: strings.TrimRight(baseURL, "/")}
+	return Config{Port: port, BaseURL: strings.TrimRight(baseURL, "/"), DatabaseURL: os.Getenv("DATABASE_URL")}
 }
