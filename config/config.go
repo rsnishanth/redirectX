@@ -1,13 +1,20 @@
 // Package config loads application configuration from environment variables.
 package config
 
-import "os"
+import (
+	"os"
+	"strings"
+)
 
-const defaultPort = "8080"
+const (
+	defaultPort    = "8080"
+	defaultBaseURL = "http://localhost:8080"
+)
 
 // Config holds runtime settings.
 type Config struct {
-	Port string
+	Port    string
+	BaseURL string // public URL, no trailing slash
 }
 
 // Load reads configuration from the environment, applying defaults.
@@ -16,5 +23,9 @@ func Load() Config {
 	if port == "" {
 		port = defaultPort
 	}
-	return Config{Port: port}
+	baseURL := os.Getenv("BASE_URL")
+	if baseURL == "" {
+		baseURL = defaultBaseURL
+	}
+	return Config{Port: port, BaseURL: strings.TrimRight(baseURL, "/")}
 }

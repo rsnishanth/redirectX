@@ -14,6 +14,8 @@ import (
 
 	"redirectx/config"
 	"redirectx/handler"
+	"redirectx/service"
+	"redirectx/store"
 )
 
 const shutdownTimeout = 10 * time.Second
@@ -27,7 +29,8 @@ func main() {
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
 	router.Use(gin.Recovery())
-	handler.RegisterRoutes(router)
+	linkSvc := service.NewLinkService(store.NewMemory())
+	handler.RegisterRoutes(router, handler.NewLinkHandler(linkSvc, cfg.BaseURL))
 
 	srv := &http.Server{
 		Addr:    ":" + cfg.Port,

@@ -12,7 +12,7 @@ import (
 func TestHealth(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	RegisterRoutes(r)
+	RegisterRoutes(r, NewLinkHandler(nil, ""))
 
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/health", nil))

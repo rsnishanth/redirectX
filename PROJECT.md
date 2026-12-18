@@ -45,6 +45,7 @@ redirectX/
 ├── store/             # LinkStore interface, in-memory store (PostgreSQL later)
 ├── service/           # link business logic (create with retry, resolve)
 ├── shortcode/         # random base62 code generation
+├── validation/        # input validation (URLs)
 ├── cache/             # Redis access
 ├── ratelimit/         # token-bucket middleware
 ├── analytics/         # click channel and batch worker
@@ -60,6 +61,15 @@ redirectX/
 | GET    | /health       | Liveness check, returns `{"status":"ok"}` |
 | POST   | /api/links    | Create a short link, body: `{"url": "..."}` |
 | GET    | /:code        | Redirect (302) to the original URL       |
+
+## Configuration
+
+Set through environment variables.
+
+| Variable   | Default                 | Description                                        |
+|------------|-------------------------|----------------------------------------------------|
+| `PORT`     | `8080`                  | HTTP listen port                                   |
+| `BASE_URL` | `http://localhost:8080` | Public URL used to build short links. Targets on its host are rejected. |
 
 ## Data model
 
@@ -99,7 +109,7 @@ CREATE TABLE clicks (
 
 1. Health endpoint (done)
 2. Core domain: shortcode, in-memory store, link service (done)
-3. Create-link endpoint with code generation
+3. Create-link endpoint with code generation and URL validation (done)
 4. Redirect endpoint (302)
 5. Redis cache with read-through on miss
 6. Token-bucket rate limiter
