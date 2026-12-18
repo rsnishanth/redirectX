@@ -48,7 +48,7 @@ redirectX/
 ├── service/           # link business logic (create with retry, resolve)
 ├── shortcode/         # random base62 code generation
 ├── validation/        # input validation (URLs)
-├── cache/             # Redis access
+├── cache/             # Cache interface, Redis cache, caching store wrapper, hit metrics
 ├── ratelimit/         # token-bucket middleware
 ├── analytics/         # click channel and batch worker
 ├── config/            # env-based configuration
@@ -73,16 +73,20 @@ Set through environment variables.
 | `PORT`     | `8080`                  | HTTP listen port                                   |
 | `BASE_URL` | `http://localhost:8080` | Public URL used to build short links. Targets on its host are rejected. |
 | `DATABASE_URL` | empty | PostgreSQL connection URL. If empty, the in-memory store is used. |
+| `REDIS_URL` | empty | Redis connection URL, e.g. `redis://localhost:6379/0`. If empty, no cache is used. |
 
 ## Running locally
 
 ```
-docker compose up -d
+docker compose up -d                  # Postgres on 5432 and Redis on 6379
 $env:DATABASE_URL = "postgres://redirectx:redirectx@localhost:5432/redirectx"   # PowerShell
+$env:REDIS_URL = "redis://localhost:6379/0"
 go run .
 ```
 
-The migration runs on startup. Integration tests run with `TEST_DATABASE_URL` set to the same URL.
+To start only Redis: `docker compose up -d redis`.
+
+The migration runs on startup. Integration tests run with `TEST_DATABASE_URL` and `TEST_REDIS_URL` set to the same URLs.
 
 ## Data model
 
@@ -125,7 +129,7 @@ CREATE TABLE clicks (
 3. Create-link endpoint with code generation and URL validation (done)
 4. Redirect endpoint (302) (done)
 5. PostgreSQL store with migrations (done)
-6. Redis cache with read-through on miss
+6. Redis cache with read-through on miss (done)
 7. Token-bucket rate limiter
 8. Async click analytics with batch writes
 9. Benchmark and tune
@@ -138,4 +142,7 @@ CREATE TABLE clicks (
 - **302 instead of 301**, so browsers keep requesting the server and clicks are counted.
 - **`GET /:code` alongside static routes**: Gin's router prefers static paths (`/health`) over the `:code` wildcard, so no prefix is needed. Codes `health` and `api` can never be redirected, which is fine because generated codes are 7 characters.
 - **Redirect handler writes raw bytes** for its error bodies instead of `c.JSON`, keeping the hot path free of JSON encoding.
+- **24-hour cache TTL** for links. Links are never updated or deleted, so entries can't go stale. The TTL only bounds memory use.
+- **Not-found results are not cached.** A code that doesn't exist yet may be created later, and a cached miss would hide it. The tradeoff is that repeated lookups of unknown codes reach the database.
+- **Cache failures never fail a request.** Redis errors are logged and the request falls back to the database. Errors count as misses in the hit rate.
 - **Hashed IPs** in analytics, for privacy.

@@ -17,6 +17,7 @@ type Config struct {
 	BaseURL string // public URL, no trailing slash
 
 	DatabaseURL string // optional; empty means in-memory store
+	RedisURL    string // optional; empty means no cache
 }
 
 // Load reads configuration from the environment, applying defaults.
@@ -29,5 +30,5 @@ func Load() Config {
 	if baseURL == "" {
 		baseURL = defaultBaseURL
 	}
-	return Config{Port: port, BaseURL: strings.TrimRight(baseURL, "/"), DatabaseURL: os.Getenv("DATABASE_URL")}
+	return Config{Port: port, BaseURL: strings.TrimRight(baseURL, "/"), DatabaseURL: os.Getenv("DATABASE_URL"), RedisURL: os.Getenv("REDIS_URL")}
 }

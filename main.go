@@ -12,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"redirectx/cache"
 	"redirectx/config"
 	"redirectx/db"
 	"redirectx/handler"
@@ -19,7 +20,15 @@ import (
 	"redirectx/store"
 )
 
-const shutdownTimeout = 10 * time.Second
+const (
+	shutdownTimeout = 10 * time.Second
+	statsInterval   = 60 * time.Second
+)
+
+func logCacheStats(m *cache.Metrics) {
+	hits, misses, rate := m.Stats()
+	slog.Info("cache stats", "hits", hits, "misses", misses, "hit_rate", rate)
+}
 
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
@@ -40,6 +49,39 @@ func main() {
 		linkStore = store.NewPostgres(pool)
 	}
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	var (
+		metrics   *cache.Metrics
+		statsDone chan struct{}
+	)
+	if cfg.RedisURL != "" {
+		rc, err := cache.NewRedis(cfg.RedisURL)
+		if err != nil {
+			slog.Error("redis setup failed", "error", err)
+			os.Exit(1)
+		}
+		defer rc.Close()
+		metrics = &cache.Metrics{}
+		linkStore = cache.NewCachedLinkStore(linkStore, rc, metrics)
+
+		statsDone = make(chan struct{})
+		go func() {
+			defer close(statsDone)
+			t := time.NewTicker(statsInterval)
+			defer t.Stop()
+			for {
+				select {
+				case <-t.C:
+					logCacheStats(metrics)
+				case <-ctx.Done():
+					return
+				}
+			}
+		}()
+	}
+
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
 	router.Use(gin.Recovery())
@@ -50,9 +92,6 @@ func main() {
 		Addr:    ":" + cfg.Port,
 		Handler: router,
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -72,7 +111,12 @@ func main() {
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
+	err := srv.Shutdown(shutdownCtx)
+	if metrics != nil {
+		<-statsDone // stats goroutine stops on ctx cancellation
+		logCacheStats(metrics)
+	}
+	if err != nil {
 		slog.Error("graceful shutdown failed", "error", err)
 		os.Exit(1)
 	}

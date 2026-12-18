@@ -40,6 +40,20 @@ func TestLoadDatabaseURLFromEnv(t *testing.T) {
 	}
 }
 
+func TestLoadRedisURLDefaultsEmpty(t *testing.T) {
+	t.Setenv("REDIS_URL", "")
+	if got := Load().RedisURL; got != "" {
+		t.Errorf("RedisURL = %q, want empty", got)
+	}
+}
+
+func TestLoadRedisURLFromEnv(t *testing.T) {
+	t.Setenv("REDIS_URL", "redis://localhost:6379/0")
+	if got := Load().RedisURL; got != "redis://localhost:6379/0" {
+		t.Errorf("RedisURL = %q", got)
+	}
+}
+
 func TestLoadBaseURLTrimsTrailingSlash(t *testing.T) {
 	t.Setenv("BASE_URL", "https://rx.example.com/")
 	if got := Load().BaseURL; got != "https://rx.example.com" {
