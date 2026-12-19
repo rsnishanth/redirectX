@@ -151,7 +151,7 @@ Stress test (20 s steps): the highest rate with no errors was 4,000 req/s with p
 At 6,000 req/s p99 was 38.55 ms with 0.10% errors, at 8,000 req/s 83.62 ms with 0.42% errors, and at 10,000 req/s 168.29 ms with 0.59% errors.
 
 - The load generator ran on the same machine as the server (and PostgreSQL and Redis), so the numbers are indicative, not production figures.
-- Errors appear above 6,000 req/s, and the cause is not yet confirmed.
+- Errors start at 6,000 req/s (0.10% errors at 6,000 req/s), and the cause is not yet confirmed.
 
 Cold cache and warm cache are closed-loop runs, so they show peak throughput. The cache hit rate was 99.88% cold (after a cache flush) and 100% warm.
 For the exact commands, scripts, and method, see [bench/README.md](bench/README.md).
@@ -186,6 +186,7 @@ redirectX/
 ├── ratelimit/         # token-bucket middleware
 ├── analytics/         # click channel and batch worker
 ├── config/            # env-based configuration
+├── debug.go           # serves pprof and internal counters when PPROF_ADDR is set
 ├── bench/             # k6 script, run scripts, benchmark notes
 ├── PROJECT.md
 └── .gitignore

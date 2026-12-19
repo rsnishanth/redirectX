@@ -52,6 +52,7 @@ redirectX/
 ├── ratelimit/         # token-bucket middleware
 ├── analytics/         # click channel and batch worker
 ├── config/            # env-based configuration
+├── debug.go           # serves pprof and internal counters when PPROF_ADDR is set
 ├── bench/             # k6 script, run scripts, benchmark notes
 ├── PROJECT.md
 └── .gitignore
