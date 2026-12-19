@@ -20,3 +20,6 @@ vendor/
 .idea/
 .vscode/
 .vs/
+
+bench/out/
+bench/codes.json

@@ -117,10 +117,13 @@ func main() {
 
 	// Analytics gets its own context, cancelled only after HTTP has stopped,
 	// so clicks from in-flight requests are still queued before the final flush.
-	var analyticsDone chan struct{}
+	var (
+		rec           *analytics.Recorder
+		analyticsDone chan struct{}
+	)
 	stopAnalytics := func() {}
 	if cfg.AnalyticsEnabled() {
-		rec := analytics.NewRecorder(store.NewPostgresClickWriter(pool), cfg.AnalyticsBuffer)
+		rec = analytics.NewRecorder(store.NewPostgresClickWriter(pool), cfg.AnalyticsBuffer)
 		redirects.WithAnalytics(rec, cfg.IPHashSalt)
 		actx, cancelAnalytics := context.WithCancel(context.Background())
 		analyticsDone = make(chan struct{})
@@ -136,6 +139,9 @@ func main() {
 		slog.Warn("IP_HASH_SALT is set but DATABASE_URL is empty; analytics is off")
 	}
 	handler.RegisterRoutes(router, handler.NewLinkHandler(linkSvc, cfg.BaseURL), redirects)
+	if addr := os.Getenv("PPROF_ADDR"); addr != "" {
+		startDebug(addr, rec, metrics)
+	}
 
 	srv := &http.Server{
 		Addr:    ":" + cfg.Port,

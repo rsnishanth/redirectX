@@ -52,6 +52,7 @@ redirectX/
 ├── ratelimit/         # token-bucket middleware
 ├── analytics/         # click channel and batch worker
 ├── config/            # env-based configuration
+├── bench/             # k6 script, run scripts, benchmark notes
 ├── PROJECT.md
 └── .gitignore
 ```
@@ -77,6 +78,7 @@ Set through environment variables.
 | `RATE_LIMIT_PER_MIN` | `100` | Requests per minute per client, also the burst size. Invalid or non-positive values fall back to the default. |
 | `TRUSTED_PROXIES` | empty | Comma-separated proxy IPs or CIDRs whose `X-Forwarded-For` is trusted. If empty, the client IP is the direct connection. |
 | `IP_HASH_SALT` | empty | Salt for hashing client IPs. Required to enable click analytics; empty means analytics is off. Analytics also needs `DATABASE_URL`. |
+| `PPROF_ADDR` | empty | Address for a debug listener with `/debug/pprof` and `/debug/vars` (cache stats, dropped clicks). Off if empty. Use `127.0.0.1:6060`. For benchmarking only. |
 | `ANALYTICS_BUFFER` | `10000` | Capacity of the in-memory click channel. Invalid or non-positive values fall back to the default. |
 
 ## Running locally
@@ -114,6 +116,61 @@ CREATE TABLE clicks (
 );
 ```
 
+## Benchmark results
+
+Measured 2026-12-18 (rate limiter scenario re-run 2026-12-19). Commands and scripts are in `bench/README.md`.
+
+**Machine:** Windows 11 Home, AMD Ryzen 7 7435HS (8 cores, 16 threads), 15.8 GB RAM, Go 1.27.5, k6 v2.4.0, Postgres 16 and Redis 7 in Docker.
+**The load generator ran on the same machine as the server, Postgres and Redis. These numbers are indicative, not production figures.**
+Setup: 1,000 seeded links, analytics on, rate limit raised to 100,000,000/min (except the rate limiter scenario), each run 10 s warm-up then 60 s measured unless stated.
+
+| Scenario | Load | Req/s achieved | p50 | p95 | p99 | Errors | Status codes | Cache hit rate | Dropped clicks |
+|---|---|---|---|---|---|---|---|---|---|
+| 1. Cold cache | 50 VUs, closed loop | 9,790 | 4.56 ms | 7.83 ms | 11.66 ms | 0 | 302: 587,430 | 99.88% (711 misses) | 0 |
+| 2. Warm cache | 50 VUs, closed loop | 10,071 | 4.45 ms | 7.45 ms | 10.74 ms | 0 | 302: 604,247 | 100% | 0 |
+| 3. Target load | 1,000 req/s constant arrival | 1,000 | 1.06 ms | 1.17 ms | 3.26 ms | 0 | 302: 60,001 | 100% | 0 |
+| 4. Stress, 2,000 req/s | 20 s step | 2,000 | 1.06 ms | 1.16 ms | 4.63 ms | 0 | 302: 40,001 | n/a | 0 |
+| 4. Stress, 3,000 req/s | 20 s step | 3,000 | 1.08 ms | 1.24 ms | 6.90 ms | 0 | 302: 60,000 | n/a | 0 |
+| 4. Stress, 4,000 req/s | 20 s step | 4,000 | 1.10 ms | 1.67 ms | 11.40 ms | 0 | 302: 80,001 | n/a | 0 |
+| 4. Stress, 6,000 req/s | 20 s step | 6,000 | 1.12 ms | 5.97 ms | 38.55 ms | 0.10% | 302: 119,879, failed: 124 (0.10%) | n/a | 0 |
+| 4. Stress, 8,000 req/s | 20 s step | 7,974 | 1.69 ms | 41.22 ms | 83.62 ms | 0.42% | 302: 158,809, failed: 0.42% of requests | n/a | 0 |
+| 4. Stress, 10,000 req/s | 20 s step | 9,659 | 10.39 ms | 110.87 ms | 168.29 ms | 0.59% | 302: 192,025, failed: 0.59% of requests | n/a | 1,826 |
+| 5. Rate limiter | 127.0.0.1 at 10 req/s for 30 s | 10 | 1.40 ms | 4.62 ms | 9.32 ms | 0 | 302: 149, 429: 152 | n/a | n/a |
+
+- Scenarios 1 and 2 are closed-loop (50 virtual users sending as fast as responses return), so they show peak throughput, and their latency includes queueing at that load. Scenario 3 is the 1,000 req/s target.
+- **Highest stress rate that held:** 4,000 req/s with no errors and p99 11.4 ms. At 6,000 req/s p99 was still under 100 ms but 124 requests failed. At 8,000 req/s p99 was 83.6 ms with failures. At 10,000 req/s p99 was 168 ms (over 100 ms).
+- The stress failures are all `connectex: ... actively refused` seen by k6 on 127.0.0.1:8080 (k6 opening new connections as it adds virtual users). They were seen in the k6 log of the last step; I did not confirm the cause. Client and server share one machine.
+- Rate limiter: client 127.0.0.1 got 149 successes and 152 429s (limit 100/min, burst 100). A second client (`::1`) sent 20 requests during the same run and got 20 302s.
+- Dropped clicks: 0 up to 8,000 req/s. A 30 s CPU-profiling run at about 9,900 req/s dropped 780, and the 10,000 req/s step dropped 1,826. The click buffer (10,000) overflows once load passes about 8,000 req/s on this machine.
+- Clicks stored in Postgres in the 1,000 req/s run: 70,002 rows. k6 sent 60,001 measured requests plus a 10 s warm-up (about 10,000); I did not account for the one extra row. I did not check the other runs row-for-row.
+
+### Targets
+
+| Target | Result |
+|---|---|
+| 1,000 redirects/sec | Met. 1,000 req/s held with p99 3.26 ms and 0 errors. |
+| p99 under 100 ms | Met up to 8,000 req/s (83.6 ms), but with 0.42% connection errors from 6,000 req/s upward. Clean up to 4,000 req/s. |
+| Cache hit rate 90% or higher | Met. 99.88% cold (after flush), 100% warm. |
+| 100 requests/min per client limit | Met. The limited client gets 429s and another client is still served. |
+| Redirects never wait on analytics | No redirect failed or slowed from analytics in these runs. Clicks are dropped, not queued, when the buffer is full (see above). |
+
+### CPU profile (warm cache, about 9,900 req/s, 30 s, 108.8 s of samples)
+
+Top entries by flat time: `runtime.cgocall` 30.8%, `runtime.osyield` 28.8%, `runtime.semasleep` 7.5%, `runtime.netpoll` 1.2%, `runtime.mallocgc` 0.25% (2.8% cumulative), `gin.(*Context).ClientIP` 0.13% (1.1% cumulative). By cumulative time: `WSASend` 24.0%, `go-redis (*baseClient)._process` 17.8%, `gin.(*Context).Next` 26.1%. Time is spent in network syscalls and scheduler idling. No function in this project is a hotspot.
+
+### Handler benchmark (`handler/redirect_bench_test.go`, `go test -bench Redirect -count 3`, httptest, in-memory store)
+
+| Benchmark | ns/op | B/op | allocs/op |
+|---|---|---|---|
+| RedirectNoAnalytics | 1,075 / 1,072 / 973 | 192 | 3 |
+| RedirectWithAnalytics (no-op recorder) | 2,114 / 2,107 / 2,580 | 352 | 7 |
+
+Analytics adds 4 allocations and 160 bytes per redirect (the IP hash string, the `c.ClientIP()` work, and the click). About 1.1 µs.
+
+### Tuning
+
+None. The profile shows no project code above 3% and the allocation cost is about 1 µs per request, so no change was justified. Pool sizes (pgx and Redis, both defaults) were not changed because nothing measured pointed to them. Gin already runs without a logger middleware. Possible next steps if more than 8,000 req/s on one instance is needed: a larger `ANALYTICS_BUFFER`, a run on separate machines for the load generator, and a look at the connection-refused errors.
+
 ## Performance rules
 
 - The redirect handler does no JSON encoding, no `fmt` calls, and no synchronous database writes.
@@ -140,7 +197,7 @@ CREATE TABLE clicks (
 6. Redis cache with read-through on miss (done; integration tests verified against Redis 7 in Docker: 2 of 2 passed)
 7. Token-bucket rate limiter (done)
 8. Async click analytics with batch writes (done; store integration tests verified against Postgres 16 in Docker: 4 of 4 passed)
-9. Benchmark and tune
+9. Benchmark and tune (done; see Benchmark results)
 10. Deploy to AWS
 
 ## Decisions
