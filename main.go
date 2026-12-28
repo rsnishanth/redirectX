@@ -113,6 +113,9 @@ func main() {
 		limit(c)
 	})
 	linkSvc := service.NewLinkService(linkStore)
+	if pool != nil {
+		linkSvc.WithClickReader(store.NewPostgresClickWriter(pool))
+	}
 	redirects := handler.NewRedirectHandler(linkSvc)
 
 	// Analytics gets its own context, cancelled only after HTTP has stopped,

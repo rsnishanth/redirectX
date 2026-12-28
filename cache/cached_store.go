@@ -28,36 +28,41 @@ func NewCachedLinkStore(next store.LinkStore, c Cache, m *Metrics) *CachedLinkSt
 
 // Get checks the cache first, then the underlying store. Cache failures
 // never fail the lookup, and not-found results are not cached.
-func (s *CachedLinkStore) Get(ctx context.Context, code string) (string, error) {
+func (s *CachedLinkStore) Get(ctx context.Context, code string) (store.Link, error) {
 	key := keyPrefix + code
 	v, err := s.cache.Get(ctx, key)
 	if err == nil {
 		s.metrics.hits.Add(1)
-		return v, nil
+		return store.Link{Code: code, TargetURL: v}, nil
 	}
 	s.metrics.misses.Add(1)
 	if !errors.Is(err, ErrCacheMiss) {
 		slog.Error("cache get failed", "error", err)
 	}
 
-	target, err := s.next.Get(ctx, code)
+	link, err := s.next.Get(ctx, code)
 	if err != nil {
-		return "", err
+		return store.Link{}, err
 	}
-	if err := s.cache.Set(ctx, key, target, linkTTL); err != nil {
+	if err := s.cache.Set(ctx, key, link.TargetURL, linkTTL); err != nil {
 		slog.Error("cache set failed", "error", err)
 	}
-	return target, nil
+	return link, nil
 }
 
 // Create writes to the underlying store, then fills the cache. A cache
 // write failure is logged and Create still succeeds.
-func (s *CachedLinkStore) Create(ctx context.Context, code, targetURL string) error {
-	if err := s.next.Create(ctx, code, targetURL); err != nil {
+func (s *CachedLinkStore) Create(ctx context.Context, link store.Link) error {
+	if err := s.next.Create(ctx, link); err != nil {
 		return err
 	}
-	if err := s.cache.Set(ctx, keyPrefix+code, targetURL, linkTTL); err != nil {
+	if err := s.cache.Set(ctx, keyPrefix+link.Code, link.TargetURL, linkTTL); err != nil {
 		slog.Error("cache set failed", "error", err)
 	}
 	return nil
+}
+
+// Delete removes code from the underlying store.
+func (s *CachedLinkStore) Delete(ctx context.Context, code string) error {
+	return s.next.Delete(ctx, code)
 }

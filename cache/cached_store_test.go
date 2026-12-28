@@ -37,35 +37,43 @@ func (f *fakeCache) Set(_ context.Context, key, value string, _ time.Duration) e
 }
 
 type fakeStore struct {
-	data          map[string]string
+	data          map[string]store.Link
 	gets, creates int
 }
 
-func newFakeStore() *fakeStore { return &fakeStore{data: map[string]string{}} }
+func newFakeStore() *fakeStore { return &fakeStore{data: map[string]store.Link{}} }
 
-func (f *fakeStore) Get(_ context.Context, code string) (string, error) {
+func (f *fakeStore) Get(_ context.Context, code string) (store.Link, error) {
 	f.gets++
 	v, ok := f.data[code]
 	if !ok {
-		return "", store.ErrNotFound
+		return store.Link{}, store.ErrNotFound
 	}
 	return v, nil
 }
 
-func (f *fakeStore) Create(_ context.Context, code, url string) error {
+func (f *fakeStore) Create(_ context.Context, link store.Link) error {
 	f.creates++
-	f.data[code] = url
+	f.data[link.Code] = link
+	return nil
+}
+
+func (f *fakeStore) Delete(_ context.Context, code string) error {
+	if _, ok := f.data[code]; !ok {
+		return store.ErrNotFound
+	}
+	delete(f.data, code)
 	return nil
 }
 
 func TestGetMissFillsCache(t *testing.T) {
 	c, s, m := newFakeCache(), newFakeStore(), &Metrics{}
-	s.data["abc"] = "https://example.com"
+	s.data["abc"] = store.Link{Code: "abc", TargetURL: "https://example.com"}
 	cs := NewCachedLinkStore(s, c, m)
 
 	got, err := cs.Get(context.Background(), "abc")
-	if err != nil || got != "https://example.com" {
-		t.Fatalf("Get = %q, %v", got, err)
+	if err != nil || got.TargetURL != "https://example.com" {
+		t.Fatalf("Get = %+v, %v", got, err)
 	}
 	if c.data["link:abc"] != "https://example.com" {
 		t.Errorf("cache not filled: %v", c.data)
@@ -84,8 +92,8 @@ func TestGetHitSkipsStore(t *testing.T) {
 	cs := NewCachedLinkStore(s, c, m)
 
 	got, err := cs.Get(context.Background(), "abc")
-	if err != nil || got != "https://example.com" {
-		t.Fatalf("Get = %q, %v", got, err)
+	if err != nil || got.TargetURL != "https://example.com" {
+		t.Fatalf("Get = %+v, %v", got, err)
 	}
 	if s.gets != 0 {
 		t.Errorf("store gets = %d, want 0", s.gets)
@@ -98,12 +106,12 @@ func TestGetHitSkipsStore(t *testing.T) {
 func TestGetCacheErrorFallsBack(t *testing.T) {
 	c, s := newFakeCache(), newFakeStore()
 	c.getErr = errors.New("redis down")
-	s.data["abc"] = "https://example.com"
+	s.data["abc"] = store.Link{Code: "abc", TargetURL: "https://example.com"}
 	cs := NewCachedLinkStore(s, c, &Metrics{})
 
 	got, err := cs.Get(context.Background(), "abc")
-	if err != nil || got != "https://example.com" {
-		t.Fatalf("Get = %q, %v", got, err)
+	if err != nil || got.TargetURL != "https://example.com" {
+		t.Fatalf("Get = %+v, %v", got, err)
 	}
 	if s.gets != 1 {
 		t.Errorf("store gets = %d, want 1", s.gets)
@@ -127,10 +135,10 @@ func TestCreateFillsCache(t *testing.T) {
 	c, s := newFakeCache(), newFakeStore()
 	cs := NewCachedLinkStore(s, c, &Metrics{})
 
-	if err := cs.Create(context.Background(), "abc", "https://example.com"); err != nil {
+	if err := cs.Create(context.Background(), store.Link{Code: "abc", TargetURL: "https://example.com"}); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	if s.creates != 1 || s.data["abc"] != "https://example.com" {
+	if s.creates != 1 || s.data["abc"].TargetURL != "https://example.com" {
 		t.Errorf("store not written: %v", s.data)
 	}
 	if c.data["link:abc"] != "https://example.com" {
@@ -143,7 +151,7 @@ func TestCreateCacheErrorStillSucceeds(t *testing.T) {
 	c.setErr = errors.New("redis down")
 	cs := NewCachedLinkStore(s, c, &Metrics{})
 
-	if err := cs.Create(context.Background(), "abc", "https://example.com"); err != nil {
+	if err := cs.Create(context.Background(), store.Link{Code: "abc", TargetURL: "https://example.com"}); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 }
