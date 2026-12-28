@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -55,6 +56,31 @@ func TestRedirectUnknownCode(t *testing.T) {
 	}
 	if got := w.Body.String(); got != `{"error":"not found"}` {
 		t.Errorf("body = %s", got)
+	}
+}
+
+func TestRedirectExpiredCodeReturns410(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ms := store.NewMemory()
+	_ = ms.Create(ctx, store.Link{
+		Code:      "oldlink",
+		TargetURL: "https://example.com/expired",
+		ExpiresAt: time.Now().UTC().Add(-time.Minute),
+	})
+	svc := service.NewLinkService(ms)
+	rec := &fakeRecorder{}
+	r := gin.New()
+	RegisterRoutes(r, NewLinkHandler(svc, testBaseURL), NewRedirectHandler(svc).WithAnalytics(rec, "salt"))
+
+	w := get(r, "/oldlink")
+	if w.Code != http.StatusGone {
+		t.Fatalf("status = %d, want 410", w.Code)
+	}
+	if got := w.Body.String(); got != `{"error":"link expired"}` {
+		t.Errorf("body = %s", got)
+	}
+	if len(rec.clicks) != 0 {
+		t.Errorf("clicks for expired link = %d, want 0", len(rec.clicks))
 	}
 }
 

@@ -40,6 +40,7 @@ func NewRedirectHandler(svc *service.LinkService) *RedirectHandler {
 
 var (
 	notFoundBody = []byte(`{"error":"not found"}`)
+	expiredBody  = []byte(`{"error":"link expired"}`)
 	errorBody    = []byte(`{"error":"internal server error"}`)
 )
 
@@ -56,6 +57,10 @@ func (h *RedirectHandler) Redirect(c *gin.Context) {
 	}
 	if errors.Is(err, store.ErrNotFound) {
 		c.Data(http.StatusNotFound, gin.MIMEJSON, notFoundBody)
+		return
+	}
+	if errors.Is(err, store.ErrExpired) {
+		c.Data(http.StatusGone, gin.MIMEJSON, expiredBody)
 		return
 	}
 	slog.Error("resolve link failed", "error", err)
