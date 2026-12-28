@@ -1,0 +1,11 @@
+.git
+.github
+bench/out
+bench/codes.json
+*.exe
+*.out
+*.test
+.env
+README.md
+PROJECT.md
+docs/

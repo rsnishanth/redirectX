@@ -9,11 +9,39 @@ services:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U redirectx -d redirectx"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   redis:
     image: redis:7
     ports:
       - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    profiles: ["full"]
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      PORT: "8080"
+      BASE_URL: "${BASE_URL:-http://localhost:8080}"
+      DATABASE_URL: "postgres://redirectx:redirectx@postgres:5432/redirectx"
+      REDIS_URL: "redis://redis:6379/0"
+      IP_HASH_SALT: "${IP_HASH_SALT:-change-me-in-production}"
+      API_KEY: "${API_KEY:-}"
+    ports:
+      - "${PORT:-8080}:8080"
 
 volumes:
   pgdata:
